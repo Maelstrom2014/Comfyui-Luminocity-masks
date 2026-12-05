@@ -1,4 +1,4 @@
-# splines
+#  splines
 # https://me.jonathanlurie.fr/canvasSpliner/examples/
 # https://github.com/jonathanlurie/canvasSpliner?tab=readme-ov-file
 import cv2 as cv
@@ -7,7 +7,9 @@ import torchvision.transforms as transforms
 import cv2
 import numpy as np
 import torch
+import PIL
 from PIL import Image, ImageEnhance, ImageDraw, ImageFilter, ImageOps, ImageChops
+from PIL.ImageCms import profileToProfile
 import os
 from scipy import signal
 from scipy.special import comb
@@ -16,6 +18,8 @@ import math
 from scipy.interpolate import interp1d
 from scipy.signal import savgol_filter
 import scipy.interpolate as spi
+import skimage
+from .labtools import *
 
 class Sqresize:
     """
@@ -23,7 +27,7 @@ class Sqresize:
 
     Class methods
     -------------
-    INPUT_TYPES (dict): 
+    INPUT_TYPES (dict):
         Tell the main program input parameters of nodes.
 
     Attributes
@@ -167,7 +171,7 @@ class Sqresize:
 #            result[b] = torch.tensor(np.array(dst)) / 255.0
             
                    
-            result[b] = torch.tensor(np.array(out_pil) / 255.0 )       
+            result[b] = torch.tensor(np.array(out_pil) / 255.0 )        
             result_mask[b] = torch.tensor(np.array(mask_pil_blur.convert('RGB')) / 255.0)
 
 #        batch_size, height, width, channels = image.shape
@@ -233,14 +237,14 @@ class LumMasks:
 #                    "step": 64 #Slider's step
 #                }),
 #                "float_field": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 10.0, "step": 0.01}),
-                "lum_channel": (["ALL","R", "G", "B"],{"default": "ALL"}), 
+                "lum_channel": (["ALL","R", "G", "B", "Magenta", "Cyan", "Yellow", "Skin_tone"],{"default": "ALL"}),
                 "lum_mask": (["(A) DARK", "(B) MID-DARK", "(C) CENTER","(D) MID-LIGHT", "(E) LIGHT",
                 "[0] STRICT DARK","[1] STRICT","[2] STRICT","[3] STRICT","[4] STRICT","[5] STRICT CENTER","[6] STRICT","[7] STRICT","[8] STRICT","[9] STRICT","[10] STRICT LIGHT",
                 "L WIDE", "L2","L3","L4", "L5", "L6 NARROW", "M","M2", "M3","M4","M5 WIDE",
                 'D WIDE', 'D2','D3','D4', 'D5', 'D6 NARROW',
-                "SATURATION", "SATURATION_INVERT"],{"default": "(C) CENTER"}),
+                "SATURATION", "SATURATION_INVERT","WHITE"],{"default": "(C) CENTER"}),
 
-                "lum_mask_gain": ("FLOAT", {"default": 1, "min": 0, "max": 1}),
+                "lum_mask_gain": ("FLOAT", {"default": 1, "min": 0, "max": 1, "step": 0.01}),
                 "norm_image_for_mask": (["no", "yes"],{"default": "no"}),
 #                "lum_maskEQ": (["no", "yes"],{"default": "no"}),
                 "lum_mask_smooth": ("INT", { "default": 0, "min": 0, "max": 100 }),
@@ -295,7 +299,17 @@ class LumMasks:
         elif lum_channel=="G":
                 print('Process Green channel for making mask')                   
         elif lum_channel=="B":
-                print('Process Blue channel for making mask')                   
+                print('Process Blue channel for making mask')
+        elif lum_channel=="Magenta":
+                print('Process Magenta channel for making mask')
+        elif lum_channel=="Cyan":
+                print('Process Cyan channel for making mask')
+        elif lum_channel=="Yellow":
+                print('Process Yellow channel for making mask')
+        elif lum_channel=="Skin_tone":
+                print('Process Skin_tone for making mask')
+
+
         else:
                 print('Process UNKNOWN for making mask, ERROR')                   
                 return (image,)
@@ -322,7 +336,7 @@ class LumMasks:
                 lut_x = np.array(lut_x)
                 lut_y = np.array(lut_y)
                 out_img = apply_curve(lut_x, lut_y*lum_mask_gain, image[b].numpy(), lum_channel)
-                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image)  # out is npyarray img
+                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image,lum_channel)  # out is npyarray img
 
         elif lum_mask=="L2":
             print('Making L2 mask... )')
@@ -342,7 +356,7 @@ class LumMasks:
                 lut_x = np.array(lut_x)
                 lut_y = np.array(lut_y)
                 out_img = apply_curve(lut_x, lut_y*lum_mask_gain, image[b].numpy(), lum_channel)
-                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image)  # out is npyarray img
+                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image,lum_channel)  # out is npyarray img
 
         elif lum_mask=="L4":
             print('Making L4 mask... )')
@@ -352,7 +366,7 @@ class LumMasks:
                 lut_x = np.array(lut_x)
                 lut_y = np.array(lut_y)
                 out_img = apply_curve(lut_x, lut_y*lum_mask_gain, image[b].numpy(), lum_channel)
-                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image)  # out is npyarray img
+                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image,lum_channel)  # out is npyarray img
 
         elif lum_mask=="L5":
             print('Making L5 mask... )')
@@ -362,7 +376,7 @@ class LumMasks:
                 lut_x = np.array(lut_x)
                 lut_y = np.array(lut_y)
                 out_img = apply_curve(lut_x, lut_y*lum_mask_gain, image[b].numpy(), lum_channel)
-                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image)  # out is npyarray img
+                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image,lum_channel)  # out is npyarray img
 
         elif lum_mask=="L6 NARROW":
             print('Making L6 mask... )')
@@ -372,7 +386,7 @@ class LumMasks:
                 lut_x = np.array(lut_x)
                 lut_y = np.array(lut_y)
                 out_img = apply_curve(lut_x, lut_y*lum_mask_gain, image[b].numpy(), lum_channel)
-                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image)  # out is npyarray img
+                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image,lum_channel)  # out is npyarray img
 
         elif lum_mask=="D WIDE":
             for b in range(batch_size):
@@ -381,7 +395,7 @@ class LumMasks:
                 lut_x = np.array(lut_x)
                 lut_y = np.array(lut_y)
                 out_img = apply_curve(lut_x, lut_y*lum_mask_gain, image[b].numpy(), lum_channel)
-                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image)  # out is npyarray img
+                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image,lum_channel)  # out is npyarray img
 
         elif lum_mask=="D2":
             for b in range(batch_size):
@@ -390,7 +404,7 @@ class LumMasks:
                 lut_x = np.array(lut_x)
                 lut_y = np.array(lut_y)
                 out_img = apply_curve(lut_x, lut_y*lum_mask_gain, image[b].numpy(), lum_channel)
-                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image)  # out is npyarray img
+                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image,lum_channel)  # out is npyarray img
 
         elif lum_mask=="D3":
             for b in range(batch_size):
@@ -399,7 +413,7 @@ class LumMasks:
                 lut_x = np.array(lut_x)
                 lut_y = np.array(lut_y)
                 out_img = apply_curve(lut_x, lut_y*lum_mask_gain, image[b].numpy(), lum_channel)
-                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image)  # out is npyarray img
+                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image,lum_channel)  # out is npyarray img
 
         elif lum_mask=="D4":
             for b in range(batch_size):
@@ -408,7 +422,7 @@ class LumMasks:
                 lut_x = np.array(lut_x)
                 lut_y = np.array(lut_y)
                 out_img = apply_curve(lut_x, lut_y*lum_mask_gain, image[b].numpy(), lum_channel)
-                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image)  # out is npyarray img
+                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image,lum_channel)  # out is npyarray img
 
         elif lum_mask=="D5":
             for b in range(batch_size):
@@ -417,7 +431,7 @@ class LumMasks:
                 lut_x = np.array(lut_x)
                 lut_y = np.array(lut_y)
                 out_img = apply_curve(lut_x, lut_y*lum_mask_gain, image[b].numpy(), lum_channel)
-                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image)  # out is npyarray img
+                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image,lum_channel)  # out is npyarray img
 
         elif lum_mask=="D6 NARROW":
             for b in range(batch_size):
@@ -426,7 +440,7 @@ class LumMasks:
                 lut_x = np.array(lut_x)
                 lut_y = np.array(lut_y)
                 out_img = apply_curve(lut_x, lut_y*lum_mask_gain, image[b].numpy(), lum_channel)
-                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image)  # out is npyarray img
+                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image,lum_channel)  # out is npyarray img
 
         elif lum_mask=="(A) DARK":
             for b in range(batch_size):
@@ -435,7 +449,7 @@ class LumMasks:
                 lut_x = np.array(lut_x)
                 lut_y = np.array(lut_y)
                 out_img=apply_curve(lut_x, lut_y*lum_mask_gain,image[b].numpy(), lum_channel)
-                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image)  # out is npyarray img
+                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image,lum_channel)  # out is npyarray img
 
         elif lum_mask=="(B) MID-DARK":
             for b in range(batch_size):
@@ -444,7 +458,7 @@ class LumMasks:
                 lut_x = np.array(lut_x)
                 lut_y = np.array(lut_y)
                 out_img=apply_curve(lut_x, lut_y*lum_mask_gain,image[b].numpy(), lum_channel)
-                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image)  # out is npyarray img
+                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image,lum_channel)  # out is npyarray img
 
         elif lum_mask=="(C) CENTER":
             for b in range(batch_size):
@@ -453,7 +467,7 @@ class LumMasks:
                 lut_x = np.array(lut_x)
                 lut_y = np.array(lut_y)
                 out_img=apply_curve(lut_x, lut_y*lum_mask_gain,image[b].numpy(), lum_channel)
-                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image)  # out is npyarray img
+                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image, lum_channel)  # out is npyarray img
 
         elif lum_mask=="(D) MID-LIGHT":
             for b in range(batch_size):
@@ -462,7 +476,7 @@ class LumMasks:
                 lut_x = np.array(lut_x)
                 lut_y = np.array(lut_y)
                 out_img=apply_curve(lut_x, lut_y*lum_mask_gain,image[b].numpy(), lum_channel)
-                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image)  # out is npyarray img
+                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image, lum_channel)  # out is npyarray img
 
         elif lum_mask=="(E) LIGHT":
             for b in range(batch_size):
@@ -471,7 +485,7 @@ class LumMasks:
                 lut_x = np.array(lut_x)
                 lut_y = np.array(lut_y)
                 out_img=apply_curve(lut_x, lut_y*lum_mask_gain,image[b].numpy(), lum_channel)
-                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image)  # out is npyarray img
+                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image,lum_channel)  # out is npyarray img
 
 # STRICT MAKS = STRICT MAKS =  STRICT MAKS =  STRICT MAKS =  STRICT MAKS =  STRICT MAKS =  STRICT MAKS =
         elif lum_mask=="[0] STRICT DARK":
@@ -481,7 +495,7 @@ class LumMasks:
                 lut_x = np.array(lut_x)
                 lut_y = np.array(lut_y)
                 out_img=apply_curve(lut_x, lut_y*lum_mask_gain,image[b].numpy(), lum_channel)
-                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image)  # out is npyarray img
+                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image,lum_channel)  # out is npyarray img
 
         elif lum_mask=="[1] STRICT":
             for b in range(batch_size):
@@ -490,7 +504,7 @@ class LumMasks:
                 lut_x = np.array(lut_x)
                 lut_y = np.array(lut_y)
                 out_img=apply_curve(lut_x, lut_y*lum_mask_gain,image[b].numpy(), lum_channel)
-                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image)  # out is npyarray img
+                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image,lum_channel)  # out is npyarray img
 
         elif lum_mask=="[2] STRICT":
             for b in range(batch_size):
@@ -499,7 +513,7 @@ class LumMasks:
                 lut_x = np.array(lut_x)
                 lut_y = np.array(lut_y)
                 out_img=apply_curve(lut_x, lut_y*lum_mask_gain, image[b].numpy(), lum_channel)
-                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image)  # out is npyarray img
+                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image,lum_channel)  # out is npyarray img
 
         elif lum_mask=="[3] STRICT":
             for b in range(batch_size):
@@ -508,7 +522,7 @@ class LumMasks:
                 lut_x = np.array(lut_x)
                 lut_y = np.array(lut_y)
                 out_img=apply_curve(lut_x, lut_y*lum_mask_gain, image[b].numpy(), lum_channel)
-                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image)  # out is npyarray img
+                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image,lum_channel)  # out is npyarray img
 
         elif lum_mask=="[4] STRICT":
             for b in range(batch_size):
@@ -517,7 +531,7 @@ class LumMasks:
                 lut_x = np.array(lut_x)
                 lut_y = np.array(lut_y)
                 out_img=apply_curve(lut_x, lut_y*lum_mask_gain, image[b].numpy(), lum_channel)
-                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image)  # out is npyarray img
+                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image,lum_channel)  # out is npyarray img
 
         elif lum_mask=="[5] STRICT CENTER":
             for b in range(batch_size):
@@ -526,7 +540,7 @@ class LumMasks:
                 lut_x = np.array(lut_x)
                 lut_y = np.array(lut_y)
                 out_img = apply_curve(lut_x, lut_y*lum_mask_gain, image[b].numpy(), lum_channel)
-                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image)  # out is npyarray img
+                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image,lum_channel)  # out is npyarray img
 
         elif lum_mask=="[6] STRICT":
             for b in range(batch_size):
@@ -535,7 +549,7 @@ class LumMasks:
                 lut_x = np.array(lut_x)
                 lut_y = np.array(lut_y)
                 out_img = apply_curve(lut_x, lut_y*lum_mask_gain, image[b].numpy(), lum_channel)
-                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image)  # out is npyarray img
+                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image,lum_channel)  # out is npyarray img
 
 
         elif lum_mask=="[7] STRICT":
@@ -545,7 +559,7 @@ class LumMasks:
                 lut_x = np.array(lut_x)
                 lut_y = np.array(lut_y)
                 out_img = apply_curve(lut_x, lut_y*lum_mask_gain, image[b].numpy(), lum_channel)
-                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image)  # out is npyarray img
+                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image,lum_channel)  # out is npyarray img
 
         elif lum_mask=="[8] STRICT":
             for b in range(batch_size):
@@ -554,7 +568,7 @@ class LumMasks:
                 lut_x = np.array(lut_x)
                 lut_y = np.array(lut_y)
                 out_img = apply_curve(lut_x, lut_y*lum_mask_gain, image[b].numpy(), lum_channel)
-                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image)  # out is npyarray img
+                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image,lum_channel)  # out is npyarray img
 
         elif lum_mask=="[9] STRICT":
             for b in range(batch_size):
@@ -563,7 +577,7 @@ class LumMasks:
                 lut_x = np.array(lut_x)
                 lut_y = np.array(lut_y)
                 out_img = apply_curve(lut_x, lut_y*lum_mask_gain, image[b].numpy(), lum_channel)
-                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image)  # out is npyarray img
+                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image,lum_channel)  # out is npyarray img
 
         elif lum_mask=="[10] STRICT LIGHT":
              for b in range(batch_size):
@@ -572,38 +586,38 @@ class LumMasks:
                 lut_y = [0,190,255]
                 lut_y = np.array(lut_y)
                 out_img=apply_curve(lut_x, lut_y*lum_mask_gain, image[b].numpy(), lum_channel)
-                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image)  # out is npyarray img
+                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image,lum_channel)  # out is npyarray img
 
         elif lum_mask=="M":
             lut_y=make_step(10)
             for b in range(batch_size):
                 out_img=apply_curve(lut_x, lut_y*lum_mask_gain, image[b].numpy(), lum_channel)
-                img_info=info_image(lut_x, lut_y*lum_mask_gain, image[b].numpy(), make_info_image) #out is npyarray img
+                img_info=info_image(lut_x, lut_y*lum_mask_gain, image[b].numpy(), make_info_image,lum_channel) #out is npyarray img
 
         elif lum_mask=="M2":
             lut_y=make_step(50)
             for b in range(batch_size):
                 out_img=apply_curve(lut_x, lut_y*lum_mask_gain, image[b].numpy(), lum_channel)
-                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image)  # out is npyarray img
+                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image,lum_channel)  # out is npyarray img
 
         elif lum_mask=="M3":
             lut_y=make_step(100)
             for b in range(batch_size):
                 out_img=apply_curve(lut_x, lut_y*lum_mask_gain, image[b].numpy(), lum_channel)
-                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image)  # out is npyarray img
+                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image,lum_channel)  # out is npyarray img
 
         elif lum_mask=="M4":
             lut_y=make_step(150)
             for b in range(batch_size):
                 out_img=apply_curve(lut_x, lut_y*lum_mask_gain, image[b].numpy(), lum_channel)
-                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image)  # out is npyarray img
+                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image,lum_channel)  # out is npyarray img
 
         elif lum_mask=="M5 WIDE":
             lut_y=make_step(200)
             lut_y = np.array(lut_y)
             for b in range(batch_size):
                 out_img=apply_curve(lut_x, lut_y*lum_mask_gain, image[b].numpy(), lum_channel)
-                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image)  # out is npyarray img
+                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image,lum_channel)  # out is npyarray img
 
 #         elif lum_mask=="M2":
 #             for b in range(batch_size):
@@ -685,7 +699,21 @@ class LumMasks:
 
                 #out_img=Image.fromarray(out_img).convert('RGB')
                 out_img = Image.fromarray(out_img).convert('L')
-                out_img=ImageOps.invert(out_img)                    
+                out_img=ImageOps.invert(out_img)
+
+        elif lum_mask=="WHITE":
+            print('Making WHITE mask...')
+            out_img = Image.new('L', (width, height), int(255* lum_mask_gain))
+            lut_x = np.array([0, 127, 255])
+            lut_x = np.array(lut_x)
+            lut_y = np.array([255, 255, 255])
+            lut_y = np.array(lut_y)
+            for b in range(batch_size):
+                img_info = info_image(lut_x, lut_y, image[b].numpy(), make_info_image, lum_channel)
+
+#                out_img=apply_curve(lut_x, lut_y*lum_mask_gain, image[b].numpy(), lum_channel)
+                img_info = info_image(lut_x, lut_y * lum_mask_gain, image[b].numpy(), make_info_image,lum_channel)  # out is npyarray img
+
 
         else:        
             
@@ -699,7 +727,16 @@ class LumMasks:
 
         if lum_mask_smooth>0:
             print('Making mask Blur...')
-            out_img = out_img.filter(ImageFilter.GaussianBlur(lum_mask_smooth))                
+            out_img = out_img.filter(ImageFilter.GaussianBlur(lum_mask_smooth))
+
+            out_img = np.asarray(out_img)
+            # Convert from integers to floats
+            out_img = out_img.astype('float32')
+            #out_img=np.clip(out_img, 0, 255).astype(np.uint8)
+            out_img = out_img/np.max(out_img) * 255
+            #out_img = out_img.astype(np.uint8)
+            #out_img=Image.fromarray(out_img)
+
         # gamma
 
 #        out_img = np.array(out_img).astype(np.float32)
@@ -744,30 +781,54 @@ def draw_one_curve(x, y, im, lum_channel): #im in PILlow format
 ######
     image_np = np.array(im)
     r, g, b = image_np[:, :, 0], image_np[:, :, 1], image_np[:, :, 2]
-
+    out = []
     if lum_channel=='ALL':
         hist = im.convert('L').histogram()
-    elif lum_channel=='R':
-        hist = r / np.max(r)
 
-    elif lum_channel=='G':
-        hist = g / np.max(g)
+    elif lum_channel == 'R':
+        hist = im.getchannel(0).histogram()
+    elif lum_channel == 'G':
+        hist = im.getchannel(1).histogram()
+    elif lum_channel == 'B':
+        hist = im.getchannel(2).histogram()
+    elif lum_channel == 'Magenta':
+        #channels=split_6_colors(image_np)
+        img_cmyk = im.convert("CMYK")  # Convert to CMYK if not already
+        # Split into CMYK
+        # c, m, y = im.split()
+        hist = img_cmyk.getchannel(1).histogram()
+    elif lum_channel == 'Cyan':
+        #channels=split_6_colors(image_np)
+        img_cmyk = im.convert("CMYK")  # Convert to CMYK if not already
+        # Split into CMYK
+        # c, m, y = im.split()
+        hist = img_cmyk.getchannel(0).histogram()
+    elif lum_channel == 'Yellow':
+        #channels=split_6_colors(image_np)
+        img_cmyk = im.convert("CMYK")  # Convert to CMYK if not already
+        # Split into CMYK
+        # c, m, y = im.split()
+        hist = img_cmyk.getchannel(2).histogram()
 
-    elif lum_channel=='B':
-        hist = b / np.max(b)
+    elif lum_channel == 'Skin_tone':
+        #channels=split_6_colors(image_np)
+        #img_cmyk = im.convert("CMYK")  # Convert to CMYK if not already
+        skin_mask=make_skin_mask(np.array(im))
+        skin_mask=Image.fromarray(skin_mask)
+        # Split into CMYK
+        # c, m, y = im.split()
+        hist = skin_mask.convert('L').histogram()
+        hist[0]=0
 
     else:
-        print('Unknown image channel, must be: ALL, R, G, B.')
+        print('Unknown image channel, must be: ALL, R, G, B, Magenta, Cyan, Yellow, Skin_tone')
         return Exception
 
     hist = (np.array(hist) / np.max(np.array(hist)))
     #hist=np.array(hist)
     hist = hist * 255
-
+    print(f'Histogram max: {np.max(hist)}')
 ########################
-
-    # x = np.linspace(0, 255, 256)
-    # x = x.astype(int)
 
     fig = plt.figure()
     fig.patch.set_facecolor((.5, .5, .5))
@@ -776,16 +837,24 @@ def draw_one_curve(x, y, im, lum_channel): #im in PILlow format
     ax.set_facecolor((.5, .5, .5))
 
     #plot histogram
-    plt.plot(hist, color=(.2, .2, .2), alpha=0.3)
+    plt.plot(hist, color='black', alpha=1.0)
     #plt.fill(hist, color=(.2, .2, .2), alpha=0.3)
     if lum_channel=='ALL':
         plt.fill_between(x, hist, color=(.2, .2, .2), alpha=0.3)
     elif lum_channel=='R':
-        plt.fill_between(x, hist, color=(.2, 0, 0), alpha=0.3)
+        plt.fill_between(x, hist, color=(.7, 0, 0), alpha=0.3)
     elif lum_channel=='G':
-        plt.fill_between(x, hist, color=(0, .2, 0), alpha=0.3)
+        plt.fill_between(x, hist, color=(0, .7, 0), alpha=0.3)
     elif lum_channel=='B':
-        plt.fill_between(x, hist, color=(0, 0, .2), alpha=0.3)
+        plt.fill_between(x, hist, color=(0, 0, .7), alpha=0.3)
+    elif lum_channel=='Magenta':
+        plt.fill_between(x, hist, color=(.7, 0, .7), alpha=0.3)
+    elif lum_channel=='Cyan':
+        plt.fill_between(x, hist, color=(0, .7, .7), alpha=0.3)
+    elif lum_channel=='Yellow':
+        plt.fill_between(x, hist, color=(.7, .7, 0), alpha=0.3)
+    elif lum_channel=='Skin_tone':
+        plt.fill_between(x, hist, color=(255/255, 219/255, 172/255), alpha=0.3) #(255, 219, 172)
 
 
     plt.plot(x, y, marker='o', color=(1,1,1), markerfacecolor=(.1,.1,.1), markersize=3, linewidth=2, markeredgewidth=.5)
@@ -896,30 +965,84 @@ def apply_curve(lut_x, lut_y, tensor_img, lum_channel):
     lut_u8 = np.interp(np.arange(0, 256), lut_x, lut_y).astype(np.uint8)        
                                                                                 
     R, G, B, A = [0, 1, 2, 3]                                                   
-    source = im.split()                                                         
+    source = im.split()
+
+
+
+    print(f'im size: {im.size}')
+    print(f'im bands: {im.getbands()}')
     out = []
+    out2=[]
     if lum_channel=='ALL':
         for band in [R, G, B]:
             out.append(source[band].point(lut_u8))
         out_mask = Image.merge('RGB', out)
     elif lum_channel=='R':
-        out.append(source[0].point(lut_u8))
+        for band in [R, G, B]:
+            out.append(source[0].point(lut_u8))
         out_mask = Image.merge('RGB', out)
     elif lum_channel=='G':
-        out.append(source[1].point(lut_u8))
+        for band in [R, G, B]:
+            out.append(source[1].point(lut_u8))
         out_mask = Image.merge('RGB', out)
     elif lum_channel=='B':
-        out.append(source[2].point(lut_u8))
+        for band in [R, G, B]:
+            out.append(source[2].point(lut_u8))
         out_mask = Image.merge('RGB', out)
+    elif lum_channel=='Cyan':
+        img = im.convert("CMYK")  # Convert to CMYK if not already
+        # Split into CMYK
+        #c, m, y = im.split()
+        source = im.split()
+        for band in [R, G, B]:
+            out.append(source[0].point(lut_u8))
+        out_mask = Image.merge('RGB', out)
+    elif lum_channel=='Magenta':
+        img = im.convert("CMYK")  # Convert to CMYK if not already
+
+        # Split into CMYK
+        #c, m, y = im.split()
+        source = im.split()
+
+        for band in [R, G, B]:
+            out.append(source[1].point(lut_u8))
+        out_mask = Image.merge('RGB', out)
+    elif lum_channel == 'Yellow':
+        img = im.convert("CMYK")  # Convert to CMYK if not already
+        # Split into CMYK
+        # c, m, y = im.split()
+        source = im.split()
+        for band in [R, G, B]:
+            out.append(source[2].point(lut_u8))
+        out_mask = Image.merge('RGB', out)
+    elif lum_channel == 'Skin_tone':
+        #img = im.convert("CMYK")  # Convert to CMYK if not already
+        # Split into CMYK
+        # c, m, y = im.split()
+        skin_mask=make_skin_mask(np.array(im))
+        #print(f'Skin_mask min/max: {np.min(skin_mask)}/{np.max(skin_mask)}, dim: {skin_mask.ndim}, shape: {skin_mask.shape}')
+        skin_mask=Image.fromarray(skin_mask)
+
+        source = skin_mask.split()
+        for band in [R, G, B]:
+            out.append(source[0].point(lut_u8))
+
+        #out_mask = Image.merge('RGB', skin_mask)
+        out_mask = Image.merge('RGB', out)
+        #out_mask = skin_mask.convert('L')
 
     out_mask = out_mask.convert('L')
-
+#    print(f'mode out_mask: {out_mask.mode}')
+#    print(f'mode out_mask: {out_mask.info}')
+#    print(f'mode out_mask: {out_mask.getbands(), type(out_mask)}')
+    #print(f'Size of out_mask: {out_mask.shape}')
     #return MASK
     return out_mask
 
 
 class LumColorCorrect:
     def __init__(self):
+        self.NODE_NAME="Luminocity Mask Color Correct"
         pass
 
     @classmethod
@@ -927,44 +1050,108 @@ class LumColorCorrect:
         return {
             "required": {
                 "image": ("IMAGE",),
-                "mask": ("MASK",),
-                
+                #"mask": ("MASK",),
+
+                "auto_wb": (["on", "off"], {"default": "off"
+                }),
+
                 "temperature": ("FLOAT", {
                     "default": 0,
                     "min": -100,
                     "max": 100,
                     "step": 5
                 }),
+
                 "hue": ("FLOAT", {
                     "default": 0,
-                    "min": -90,
-                    "max": 90,
-                    "step": 5
+                    "min": -180,
+                    "max": 180,
+                    "step": 1
                 }),
-                "brightness_lab": ("FLOAT", {
-                    "default": 0,
-                    "min": -100,
-                    "max": 100,
-                    "step": 5
-                }),
-                "contrast_lab": ("FLOAT", {
-                    "default": 0,
-                    "min": -100,
-                    "max": 100,
-                    "step": 5
-                }),
-                "saturation": ("FLOAT", {
-                    "default": 0,
-                    "min": -100,
-                    "max": 100,
-                    "step": 5
-                }),
-                "gamma": ("FLOAT", {
+                # "brightness_lab": ("FLOAT", {
+                #     "default": 0,
+                #     "min": -100,
+                #     "max": 100,
+                #     "step": 5
+                # }),
+                # "contrast_lab": ("FLOAT", {
+                #     "default": 0,
+                #     "min": -100,
+                #     "max": 100,
+                #     "step": 5
+                # }),
+                "saturation_lab": ("FLOAT", {
                     "default": 1,
-                    "min": 0.2,
-                    "max": 2.2,
-                    "step": 0.1
+                    "min": 0,
+                    "max": 5,
+                    "step": 0.01
                 }),
+                "saturation_rgb": ("FLOAT", {
+                    "default": 1,
+                    "min": 0,
+                    "max": 5,
+                    "step": 0.01
+                }),
+                "levels_black_point": ("FLOAT", {
+                    "default": 0,
+                    "min": 0,
+                    "max": 255,
+                    "step": 1
+                }),
+                "levels_mid_point": ("FLOAT", {
+                    "default": 1,
+                    "min": 0.05,
+                    "max": 9.9,
+                    "step": 0.01
+                }),
+                "levels_white_point": ("FLOAT", {
+                    "default": 255,
+                    "min": 0,
+                    "max": 255,
+                    "step": 1
+                }),
+                "contrast_clahe_onoff": (["on", "off"], {"default": "off"}),
+
+                "contrast_clahe_clip_LAB": ("FLOAT", {
+                    "default": 2,
+                    "min": 1,
+                    "max": 4,
+                    "step": 0.01
+                }),
+                "contrast_clahe_tile_LAB": ("INT", {
+                    "default": 8,
+                    "min": 1,
+                    "max": 50,
+                    "step": 1
+                }),
+
+                "unsharp_mask_onoff": (["on", "off"], {"default": "off"}),
+
+                "unsharp_mask_sigma_LAB": ("FLOAT", {
+                    "default": 1,
+                    "min": 1,
+                    "max": 10,
+                    "step": 0.01
+                }),
+                "unsharp_mask_strength_LAB": ("FLOAT", {
+                    "default": 1.5,
+                    "min": 1,
+                    "max": 5,
+                    "step": 0.01
+                }),
+                "blue_ch_overlay_contrast": ("FLOAT", {
+                    "default": 0,
+                    "min": -1,
+                    "max": +1,
+                    "step": 0.01
+                }),
+
+                # "gamma": ("FLOAT", {
+                #     "default": 1,
+                #     "min": 0.2,
+                #     "max": 2.2,
+                #     "step": 0.1
+                # }),
                 
                 #===================================================
                 "sharpen_factor": ("FLOAT", {
@@ -973,122 +1160,270 @@ class LumColorCorrect:
                     "max": 30,
                     "step": 0.2,
                 }),
-               
-                
-                
+                "blue_primary_saturation": ("FLOAT", {
+                    "default": 0,
+                    "min": -100,
+                    "max": 100,
+                    "step": 1,
+                }),
+                "vignette_amount": ("FLOAT", {
+                    "default": 0, "min": -1, "max": 1, "step": 0.01,
+                    "tooltip": "Negative values darken the edges; positive values lighten them. Zero disables the vignette.",
+                }),
+                "vignette_size": ("FLOAT", {
+                    "default": 0.35, "min": 0, "max": 1, "step": 0.01,
+                    "tooltip": "Size of the unaffected center, relative to the distance to the corners.",
+                }),
+                "vignette_smoothing": ("FLOAT", {
+                    "default": 0.5, "min": 0, "max": 1, "step": 0.01,
+                    "tooltip": "Width of the smooth transition from the center to the edges. Zero gives a hard edge.",
+                }),
+                "contrast": ("FLOAT", {
+                    "default": 1, "min": 0, "max": 3, "step": 0.01,
+                    "tooltip": "Image contrast: 1 leaves it unchanged. The input mask controls where it is applied.",
+                }),
+                "brightness": ("FLOAT", {
+                    "default": 1, "min": 0, "max": 3, "step": 0.01,
+                    "tooltip": "Image brightness after contrast: 1 leaves it unchanged. The input mask controls where it is applied.",
+                }),
             },
+            "optional": {
+                "mask": ("MASK",),  #
+            }
         }
 
     RETURN_TYPES = ("IMAGE","MASK")
     FUNCTION = "lum_color_correct"
-
     CATEGORY = "MaelstromTools"
 
-    def lum_color_correct(self, image: torch.Tensor, mask: torch.Tensor, temperature: float, hue: float, brightness_lab: float, contrast_lab: float, saturation: float, gamma: float, sharpen_factor):
+    DESCRIPTION = """Color-correct the image, optionally restricted by a mask. Contrast and brightness use the same scale as LayerStyle Brightness & Contrast: 1 is unchanged. Brightness is applied after contrast. Vignette amount darkens the edges when negative and lightens them when positive; zero disables it. Vignette size controls the unaffected center and smoothing controls the transition width. All adjustments respect the input mask."""
+
+    @staticmethod
+    def vignette_weights(height, width, size, smoothing):
+        x = np.linspace(-1, 1, width, dtype=np.float32) if width > 1 else np.zeros(1, dtype=np.float32)
+        y = np.linspace(-1, 1, height, dtype=np.float32) if height > 1 else np.zeros(1, dtype=np.float32)
+        distance = np.sqrt((x[None, :] ** 2 + y[:, None] ** 2) * 0.5)
+        if smoothing <= 0:
+            return (distance > size).astype(np.float32)[..., None]
+        t = np.clip((distance - size) / smoothing, 0, 1)
+        return (t * t * (3 - 2 * t))[..., None]
+
+    @staticmethod
+    def apply_vignette(image, weights, amount):
+        pixels = np.asarray(image, dtype=np.float32)
+        strength = weights * abs(amount)
+        if amount < 0:
+            pixels = pixels * (1 - strength)
+        else:
+            pixels = pixels + (255 - pixels) * strength
+        return np.clip(pixels, 0, 255).astype(np.uint8)
+
+    @staticmethod
+    def adjust_blue_primary_saturation(image_np, saturation):
+        # saturation is from -100 to 100.
+        # factor = 1.0 means no change.
+        factor = 1.0 + saturation / 100.0
+
+        # Convert RGB to LAB
+        lab_image = cv2.cvtColor(image_np.astype(np.uint8), cv2.COLOR_RGB2LAB)
+
+        l_channel, a_channel, b_channel = cv2.split(lab_image)
+
+        # Scale the b* channel. Need to work with floats for multiplication.
+        b_channel = b_channel.astype(np.float32)
+
+        # The b* channel range is nominally [-128, 127] but stored in [0, 255] as uint8.
+        # The center is 128.
+        b_channel = (b_channel - 128) * factor + 128
+
+        # Clip to valid range [0, 255]
+        b_channel = np.clip(b_channel, 0, 255)
+
+        # Merge channels
+        merged_lab = cv2.merge([l_channel, a_channel, b_channel.astype(np.uint8)])
+
+        # Convert back to RGB
+        rgb_image = cv2.cvtColor(merged_lab, cv2.COLOR_LAB2RGB)
+
+        return rgb_image
+
+    @staticmethod
+    def adjust_temperature(image_np: np.ndarray, temperature: float) -> np.ndarray:
+        """
+        Adjusts the color temperature of an image.
+
+        Args:
+            image_np (np.ndarray): The input image as an RGB NumPy array (dtype=uint8).
+                                   Note: OpenCV's imread loads images in BGR format by default.
+            temperature (float): A value from -100 (cold) to 100 (warm).
+                                 A value of 0 returns the original image.
+
+        Returns:
+            np.ndarray: The temperature-adjusted image as an RGB NumPy array.
+        """
+        if not -100 <= temperature <= 100:
+            raise ValueError("Temperature must be between -100 and 100.")
+
+        if temperature == 0:
+            return image_np.copy()
+        print(f'temp: ', temperature)
+        # Create a look-up table (LUT) for each channel based on temperature
+        x_axis = np.arange(0, 256)
+
+        # Define the key points for the curve.
+        curve_points = np.array([0, 64, 128, 192, 255])
+
+        # The delta is how much we shift the mid-tones, scaled by the temperature.
+        delta = temperature * 0.7
+
+        if temperature > 0:  # Add warmth (increase red, decrease blue)
+            # Create a monotonic increasing curve for the red channel
+            red_values = np.array([0, 64 + delta * 0.5, 128 + delta, 192 + delta * 0.5, 255])
+            # Create a monotonic decreasing curve for the blue channel
+            blue_values = np.array([0, 64 - delta * 0.5, 128 - delta, 192 - delta * 0.5, 255])
+        else:  # Add coldness (increase blue, decrease red)
+            delta = abs(delta)
+            # Create a monotonic decreasing curve for the red channel
+            red_values = np.array([0, 64 - delta * 0.5, 128 - delta, 192 - delta * 0.5, 255])
+            # Create a monotonic increasing curve for the blue channel
+            blue_values = np.array([0, 64 + delta * 0.5, 128 + delta, 192 + delta * 0.5, 255])
+
+        # Use interpolation to create the full 256-value LUTs
+        red_lut = np.interp(x_axis, curve_points, red_values).clip(0, 255).astype(np.uint8)
+        blue_lut = np.interp(x_axis, curve_points, blue_values).clip(0, 255).astype(np.uint8)
+
+        # Apply the LUTs to the respective channels using NumPy indexing for efficiency
+        adjusted_image = image_np.copy()
+        # Assuming RGB channel order: Red is at index 0, Blue is at index 2
+        adjusted_image[:, :, 0] = cv2.LUT(adjusted_image[:, :, 0], red_lut)
+        adjusted_image[:, :, 2] = cv2.LUT(adjusted_image[:, :, 2], blue_lut)
+
+        return adjusted_image
+
+    #@staticmethod
+    def lum_color_correct(self, image: torch.Tensor, temperature: float, hue: float,
+                    #      brightness_lab: float, contrast_lab: float,
+                          saturation_lab: float, saturation_rgb: float, sharpen_factor: float,
+                          contrast_clahe_onoff,
+                          contrast_clahe_clip_LAB: float, contrast_clahe_tile_LAB: float,
+                          levels_black_point: int, levels_mid_point: float, levels_white_point: int,
+                          unsharp_mask_sigma_LAB: float, unsharp_mask_strength_LAB: float, auto_wb,
+                          unsharp_mask_onoff, blue_ch_overlay_contrast: float, blue_primary_saturation: float, mask: torch.Tensor = None,
+                          vignette_amount: float = 0, vignette_size: float = 0.35, vignette_smoothing: float = 0.5,
+                          contrast: float = 1, brightness: float = 1):
+        #print(f'Pillow version: {PIL.PILLOW_VERSION}')
         batch_size, height, width, _ = image.shape
         result = torch.zeros_like(image)
+        vignette = self.vignette_weights(height, width, vignette_size, vignette_smoothing) if vignette_amount else None
+        mask_array = mask.detach().cpu().numpy() if mask is not None else None
+        if mask_array is not None and mask_array.ndim not in (2, 3):
+            raise ValueError("Mask must have shape [height, width] or [batch, height, width].")
 
-        brightness=brightness_lab
-        brightness /= 100
-        contrast=contrast_lab
-        contrast /= 100
-        saturation /= 100
-        temperature /= 100
 
-        brightness = 1 + brightness
-        contrast = 1 + contrast
-        saturation = 1 + saturation
+        #brightness=brightness_lab
+        #brightness /= 100
+        #contrast=contrast_lab
+        #contrast /= 100
+        #saturation_lab /= 100
+        #temperature /= 100
+
+        #brightness = 1 + brightness
+        #contrast = 1 + contrast
+        #saturation = 1 + saturation
+        if mask is None:
+            print('Mask Is None')
+
 
         for b in range(batch_size):
+
             tensor_image = image[b].numpy()
-            
-            mask=mask.numpy()
-            mask=Image.fromarray((mask * 255).astype(np.uint8)).convert('L')
-            
+#            mask=mask.numpy()
+            #mask=Image.fromarray((mask * 255).astype(np.uint8)).convert('L')
+#            mask=Image.fromarray((mask * 255).astype(np.uint8))
+
+            #if mask is None:
+            if mask is None:
+                #mask = mask.numpy()
+                #mask = torch.ones_like(tensor_image)
+                image_mask = Image.new('L', (width, height), 255)
+                #mask = mask.numpy()
+                #mask = torch.ones_like(mask)
+            else:
+                current_mask = mask_array[min(b, len(mask_array) - 1)] if mask_array.ndim == 3 else mask_array
+                image_mask = Image.fromarray((np.clip(current_mask, 0, 1) * 255).astype(np.uint8))
+                if image_mask.size != (width, height):
+                    image_mask = image_mask.resize((width, height), Image.Resampling.BILINEAR)
+
+
             modified_image = Image.fromarray((tensor_image * 255).astype(np.uint8))
-            #image_start=modified_image
+            #modified_image_01 = Image.fromarray((tensor_image).astype(np.uint8))
+            image_start=modified_image
             
             # brightness
-            image_lab = modified_image.convert('RGB', 'Lab')
-            # Adjust the L (Lightness) channel
-            image_lab[:, :, 0] = image_lab[:, :, 0] * brightness_lab
-
-            # Clip values to valid range (0-100 for L)
-            image_lab[:, :, 0] = np.clip(image_lab[:, :, 0], 0, 100)
-
-            # Convert back to RGB
-            image_rgb = image_lab.convert(image_lab, 'Lab', 'RGB')
-            modified_image=Image.fromarray(np.uint8(image_rgb * 255)) #back to Pillow
-
-            #rgb
-            #modified_image = ImageEnhance.Brightness(modified_image).enhance(brightness)
-
-            # contrast
-#            modified_image = ImageEnhance.Contrast(modified_image).enhance(contrast)
-#            modified_image = np.array(modified_image).astype(np.float32)
-
-            # Convert to LAB color space
+            #image_lab = modified_image.convert('RGB', 'LAB')
             image_lab = modified_image.convert('LAB')
+
             image_np = np.array(image_lab)
 
-            # Separate L (lightness) channel
-            L = image_np[:, :, 0]
-
-            # Adjust contrast of L channel
-            L_adjusted = (L - 128) * contrast_lab + 128
-
-            # Clip values to valid range (0-255)
-            L_adjusted = np.clip(L_adjusted, 0, 255).astype(np.uint8)
-
-            # Combine adjusted L channel with original a and b channels
-            image_np[:, :, 0] = L_adjusted
-            modified_image = Image.fromarray(image_np, 'LAB').convert('RGB')
-
-            # temperature
-            if temperature > 0:
-                modified_image[:, :, 0] *= 1 + temperature
-                modified_image[:, :, 1] *= 1 + temperature * 0.4
-            elif temperature < 0:
-                modified_image[:, :, 2] *= 1 - temperature
-            modified_image = np.clip(modified_image, 0, 255)/255
-
-            # gamma
-            modified_image = np.clip(np.power(modified_image, gamma), 0, 1)
-
-            # saturation
-            hls_img = cv2.cvtColor(modified_image, cv2.COLOR_RGB2HLS)
-            hls_img[:, :, 2] = np.clip(saturation*hls_img[:, :, 2], 0, 1)
-            modified_image = cv2.cvtColor(hls_img, cv2.COLOR_HLS2RGB) * 255
-
-            # hue
-            hsv_img = cv2.cvtColor(modified_image, cv2.COLOR_RGB2HSV)
-            hsv_img[:, :, 0] = (hsv_img[:, :, 0] + hue) % 360
-            modified_image = cv2.cvtColor(hsv_img, cv2.COLOR_HSV2RGB)
-
-            modified_image = modified_image.astype(np.uint8)
-
-            #convert to PILLOW 
             im1_pil=image_start
-            im2_pil=Image.fromarray(modified_image)
-            print('Type im1 info :', type(im1_pil), im1_pil.getbands(), im1_pil.size )            
-            print('Type im2 info:', type(im2_pil), im2_pil.getbands(), im2_pil.size  ) 
-            print('Type MASK info:', type(mask), mask.getbands(), mask.size  )             
-            #making composite with smoothed mask
-#            out_pil_image = Image.composite(im1_pil, im2_pil, mask)
-# start sharpen
-            
-            enhancer = ImageEnhance.Sharpness(im2_pil)
- 
-            im2_pil = enhancer.enhance(sharpen_factor)
-       
 
-# end sharpen
+            print('processing lab levels')
+            #out_pil_image=adjust_lab_levels(np.array(image_start), 0, .3, 255)
+            out_pil_image=image_start
 
-            out_pil_image = Image.composite(im2_pil,im1_pil, mask)
-            
+            if  auto_wb=='on':
+                out_pil_image = automatic_white_balance(np.array(out_pil_image))
+
+            if temperature !=0:
+                print(f'Adjusting temperature')
+                out_pil_image=self.adjust_temperature(np.array(out_pil_image), temperature)
+
+            if saturation_lab != 1:
+                print(f'Saturation LAB={saturation_lab}')
+                out_pil_image = adjust_saturation_lab(np.array(out_pil_image), saturation_lab)
+
+            if saturation_rgb != 1:
+                print(f'Saturation RGB={saturation_rgb}')
+                out_pil_image = Image.fromarray(np.array(out_pil_image))
+                out_pil_image = ImageEnhance.Color(out_pil_image).enhance(saturation_rgb)
+                out_pil_image = np.array(out_pil_image)
+
+            #out_pil_image = adjust_saturation_lab2(np.array(out_pil_image), saturation_lab)
+
+            if levels_mid_point != 1:
+                out_pil_image=photoshop_like_lab_adjustment(np.array(out_pil_image), levels_black_point, levels_mid_point, levels_white_point, output_white=255, output_black=0)
+
+            if contrast_clahe_onoff=='on':
+                out_pil_image=lab_clahe_contrast(np.array(out_pil_image), contrast_clahe_clip_LAB, contrast_clahe_tile_LAB)
+
+            if unsharp_mask_onoff=='on':
+                out_pil_image=unsharp_mask_lab(np.array(out_pil_image), unsharp_mask_sigma_LAB, unsharp_mask_strength_LAB)
+
+            if blue_ch_overlay_contrast !=0:
+                out_pil_image=make_blue_ch_overlay_contrast(np.array(out_pil_image), blue_ch_overlay_contrast)
+
+            out_pil_image = adjust_hue(np.array(out_pil_image), hue)
+
+            #out_pil_image=automatic_white_balance(out_pil_image)
 
 
-            #convert FROM PILLOW            
+            if blue_primary_saturation != 0:
+                print(f'Adjusting blue primary saturation by {blue_primary_saturation}')
+                out_pil_image = self.adjust_blue_primary_saturation(np.array(out_pil_image), blue_primary_saturation)
+
+            if contrast != 1:
+                out_pil_image = np.array(ImageEnhance.Contrast(Image.fromarray(np.asarray(out_pil_image)).convert('RGB')).enhance(contrast))
+
+            if brightness != 1:
+                out_pil_image = np.array(ImageEnhance.Brightness(Image.fromarray(np.asarray(out_pil_image)).convert('RGB')).enhance(brightness))
+
+            if vignette is not None:
+                out_pil_image = self.apply_vignette(out_pil_image, vignette, vignette_amount)
+
+            out_pil_image = Image.composite(Image.fromarray(out_pil_image).convert('RGB'), im1_pil, image_mask)
+
+
+            #convert FROM PILLOW
             
             modified_image=np.array(out_pil_image)
             modified_image = modified_image / 255
@@ -1098,6 +1433,7 @@ class LumColorCorrect:
             result[b] = modified_image
 
         return (result, )
+
 
 class BlendMasked:
     def __init__(self):
@@ -1197,9 +1533,181 @@ class BlendMasked:
 
         return img
 
-#def sharpen(self, image: torch.Tensor, sharpen_radius: int, sigma:float, alpha: float):
+# Tensor to PIL
+def tensor2pil(image):
+    return Image.fromarray(np.clip(255. * image.cpu().numpy().squeeze(), 0, 255).astype(np.uint8))
 
-    
+# Convert PIL to Tensor
+def pil2tensor(image):
+    return torch.from_numpy(np.array(image).astype(np.float32) / 255.0).unsqueeze(0)
+def get_mean_and_std_optimized(x):
+    """Calculates and returns the flattened mean and standard deviation per channel."""
+    x_mean, x_std = cv2.meanStdDev(x)
+    # Flatten the arrays (shape becomes (3,))
+    x_mean = x_mean.flatten()
+    x_std = x_std.flatten()
+    # np.around is optional here, calculations will use floats anyway
+    # x_mean = np.around(x_mean, 2)
+    # x_std = np.around(x_std, 2)
+    return x_mean, x_std
+#def sharpen(self, image: torch.Tensor, sharpen_radius: int, sigma:float, alpha: float):
+class LumImageColorMatch:
+    def __init__(self):
+        pass
+
+    @classmethod
+    def INPUT_TYPES(s):
+        return {
+            "required": {
+                "REFERENCE": ("IMAGE",),
+                "TARGET": ("IMAGE",),
+#                "mask": ("MASK",),
+                "weight": ("FLOAT", {"default": 1, "min": 0.0, "max": 1.0, "step": 0.01}),
+                # "blend_factor": ("FLOAT", {
+                #     "default": 0.5,
+                #     "min": 0.0,
+                #     "max": 1.0,
+                #     "step": 0.01
+                # }),
+                # "blend_mode": (["normal", "multiply", "screen", "overlay", "soft_light"],),
+            },
+        }    
+    RETURN_TYPES = ("IMAGE",)
+    FUNCTION = "run"
+
+    CATEGORY = "MaelstromTools"
+
+
+
+
+
+    def color_match_images(self, source, target):
+        print('Maelstrom optimised image color match')
+
+        # Small epsilon to prevent division by zero
+        EPSILON = 1e-6
+
+        # Optimized get_mean_and_std (using flatten)
+
+        # Optimized color_transfer using NumPy vectorization
+
+        #source = REFERENCE
+        #target = TARGET
+        """
+        Transfers the color characteristics of the target image to the source image
+        using the LAB color space and NumPy vectorization.
+
+        Args:
+            source (PIL.Image): The source image.
+            target (PIL.Image): The target image.
+
+        Returns:
+            PIL.Image: The source image with transferred colors.
+        """
+        # 1. Convert PIL Images to NumPy arrays (RGB uint8)
+        # Ensure input is numpy array - user might pass array directly
+        source_np = np.array(source)
+        target_np = np.array(target)
+
+        # Basic validation
+        if source_np.ndim != 3 or source_np.shape[-1] != 3:
+            raise ValueError("Source image must be a 3-channel image.")
+        if target_np.ndim != 3 or target_np.shape[-1] != 3:
+            raise ValueError("Target image must be a 3-channel image.")
+        if source_np.dtype != np.uint8:
+            warnings.warn(f"Source image dtype is {source_np.dtype}, converting to uint8.", UserWarning)
+            source_np = source_np.astype(np.uint8)
+        if target_np.dtype != np.uint8:
+            warnings.warn(f"Target image dtype is {target_np.dtype}, converting to uint8.", UserWarning)
+            target_np = target_np.astype(np.uint8)
+
+        # 2. Convert RGB to LAB color space
+        # OpenCV expects BGR by default for reading/writing, but RGB for conversions
+        # Assuming input PIL images are RGB. cvtColor handles RGB<->LAB correctly.
+        source_lab = cv2.cvtColor(source_np, cv2.COLOR_RGB2LAB)
+        target_lab = cv2.cvtColor(target_np, cv2.COLOR_RGB2LAB)
+        #print(f'Length source lab: {len(source_lab)}')
+        # 3. Calculate means and standard deviations for LAB channels
+        s_mean, s_std = get_mean_and_std_optimized(source_lab)
+        t_mean, t_std = get_mean_and_std_optimized(target_lab)
+
+        # 4. Perform the color transfer using vectorized operations
+
+        # --- Prepare for calculation ---
+        # Convert source LAB to float32 for calculations to prevent data type issues
+        source_lab_float = source_lab.astype(np.float32)
+
+        # Add epsilon to source std deviation to avoid division by zero
+        s_std_safe = np.maximum(s_std, EPSILON)  # Use maximum to avoid changing non-zero stds significantly
+        if np.any(s_std <= EPSILON):
+            warnings.warn(
+                "Source image has zero or near-zero standard deviation in one or more channels. Results may be unstable.",
+                RuntimeWarning)
+
+        # --- Apply the core formula using broadcasting ---
+        # Subtract source mean (broadcasts mean across image dimensions)
+        transformed_lab = source_lab_float - s_mean
+        # Scale by standard deviation ratio (broadcasts ratio)
+        transformed_lab *= (t_std / s_std_safe)
+        # Add target mean (broadcasts mean)
+        transformed_lab += t_mean
+
+        # 5. Clip the values to the valid range [0, 255]
+        # Note: While LAB channels have different theoretical ranges (L: 0-100),
+        # OpenCV's uint8 representation typically maps them to 0-255.
+        # Clipping ensures values are valid for uint8 conversion.
+        transformed_lab_clipped = np.clip(transformed_lab, 0, 255)
+
+        # 6. Round to nearest integer (mimics original `round()`) and convert back to uint8
+        transformed_lab_uint8 = np.round(transformed_lab_clipped).astype(np.uint8)
+
+        # 7. Convert LAB back to RGB color space
+        result_rgb = cv2.cvtColor(transformed_lab_uint8, cv2.COLOR_LAB2RGB)
+
+        # 8. Convert NumPy array back to PIL Image
+        result_pil = Image.fromarray(result_rgb)
+
+        return result_pil
+
+    def run(self, REFERENCE, TARGET, weight):
+        res = []
+        source=REFERENCE
+        target=TARGET
+
+        # batch-list
+        source_list = [source[i:i + 1, ...] for i in range(source.shape[0])]
+        target_list = [target[i:i + 1, ...] for i in range(target.shape[0])]
+
+        # 长度纠正为相等
+        if len(target_list) != len(source_list):
+            target_list = target_list * (len(source_list) // len(target_list)) + target_list[
+                                                                                 :len(source_list) % len(target_list)]
+
+        for i in range(len(source_list)):
+            target = target_list[i]
+            source = source_list[i]
+
+            target = tensor2pil(target)
+            image = tensor2pil(source)
+
+            image_res = self.color_match_images(image, target)
+
+            # weight Blend image # contributors:@ning
+            blend_mask = Image.new(mode="L", size=image.size,
+                                   color=(round(weight * 255)))
+            blend_mask = ImageOps.invert(blend_mask)
+            img_result = Image.composite(image, image_res, blend_mask)
+            del image, image_res, blend_mask
+
+            img_result = pil2tensor(img_result)
+
+            res.append(img_result)
+
+        # list - batch
+        res = torch.cat(res, dim=0)
+
+        return (res,)
+
     
 # A dictionary that contains all nodes you want to export with their names
 # NOTE: names should be globally unique
@@ -1208,7 +1716,7 @@ NODE_CLASS_MAPPINGS = {
     "LumMasks": LumMasks,    
     "LumColorCorrect": LumColorCorrect,    
     "BlendMasked": BlendMasked,        
-
+    "LumImageColorMatch":LumImageColorMatch,
 }
 
 # A dictionary that contains the friendly/humanly readable titles for the nodes
@@ -1216,6 +1724,8 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "Example": "Resize to Square with fill",
     "LumMasks": "LuminocityMaskCreate",
     "LumColorCorrect": "LumMaskColorCorrect",        
-    "BlendMasked": "LumBlendImages",     
+    "BlendMasked": "LumBlendImages",    
+    "LumImageColorMatch": "LumImageColorMatch",    
+ 
 }
 

@@ -12,6 +12,7 @@ node_list = [
     "lum_masks_node",
     "json_tree",
     "load_text_directory_mod",
+    "lum_mask_parametric",
 ]
 NODE_CLASS_MAPPINGS = {}
 NODE_DISPLAY_NAME_MAPPINGS = {}
